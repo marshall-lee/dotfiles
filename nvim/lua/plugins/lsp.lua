@@ -1,5 +1,22 @@
 dir_overrides = {}
 
+-- true if the first element of an LSP cmd is resolvable: either a bare name
+-- found on $PATH, or a path (possibly relative or ~-prefixed) to an
+-- executable. Non-string values (e.g. dynamic cmd functions) are assumed ok.
+local function cmd_resolvable(cmd)
+  local name = cmd[1]
+  if type(name) ~= "string" or name == "" then
+    return true
+  end
+  local check = name
+  if name:find("/") then
+    check = vim.fn.fnamemodify(name, ":p")
+  elseif name:sub(1, 1) == "~" then
+    check = vim.fn.fnamemodify(name, ":~")
+  end
+  return vim.fn.executable(check) == 1
+end
+
 return {
   "neovim/nvim-lspconfig",
   dependencies = {
@@ -78,14 +95,42 @@ return {
           local bufdir_trailing_slash = bufdir .. "/"
           local new_config = vim.deepcopy(vim.lsp.config[server])
 
+          local server_overrides = dir_overrides[server] or {}
+          local overriden_dirs = vim.tbl_keys(server_overrides)
+          table.sort(overriden_dirs)
+          for _, dir in ipairs(overriden_dirs) do
+            local override = server_overrides[dir]
+
+            if next(override) ~= nil then
+              local dir_trailing_slash = dir .. "/" 
+              if bufdir_trailing_slash:sub(1, #dir_trailing_slash) == dir_trailing_slash then
+                new_config = vim.tbl_extend("force", new_config, override)
+              end
+            end
+          end
+          if runtime_config then
+            runtime_config(new_config)
+          end
+
+          -- Don't start a server whose (possibly exrc-overridden) command is
+          -- not resolvable; warn instead.
+          local cmd = new_config.cmd
+          if cmd and not cmd_resolvable(cmd) then
+            vim.notify("LSP binary not found: " .. tostring(cmd[1]), vim.log.levels.WARN, { id = "lsp_start" })
+            return
+          end
+
           -- Resolve root_dir callback to fix E729 in healthcheck
           if type(new_config.root_dir) == "function" then
             local resolved_root = nil
             local done = false
             local pending_callbacks = {}
 
-            -- Start resolution ONCE
-            new_config.root_dir(ev.buf, function(root_dir)
+            -- Start resolution ONCE. pcall: some servers' root_dir callbacks
+            -- shell out to external tools (e.g. gopls runs `go env`), which
+            -- throws when the toolchain is missing - warn instead of breaking
+            -- file opening.
+            local ok, err = pcall(new_config.root_dir, ev.buf, function(root_dir)
               resolved_root = root_dir
               done = true
               -- Fire any pending callbacks
@@ -94,6 +139,10 @@ return {
               end
               pending_callbacks = {}
             end)
+            if not ok then
+              vim.notify(server .. " workspace resolution failed: " .. tostring(err), vim.log.levels.WARN, { id = "lsp_root_resolve" })
+              return
+            end
 
             -- Optimistic wait (2 seconds)
             local resolved_quickly = vim.wait(2000, function() return done end, 100)
@@ -119,22 +168,6 @@ return {
           elseif new_config.root_markers then
             new_config.root_dir = vim.fs.root(ev.buf, new_config.root_markers)
             new_config.root_markers = nil
-          end
-          local server_overrides = dir_overrides[server] or {}
-          local overriden_dirs = vim.tbl_keys(server_overrides)
-          table.sort(overriden_dirs)
-          for _, dir in ipairs(overriden_dirs) do
-            local override = server_overrides[dir]
-
-            if next(override) ~= nil then
-              local dir_trailing_slash = dir .. "/" 
-              if bufdir_trailing_slash:sub(1, #dir_trailing_slash) == dir_trailing_slash then
-                new_config = vim.tbl_extend("force", new_config, override)
-              end
-            end
-          end
-          if runtime_config then
-            runtime_config(new_config)
           end
           vim.lsp.start(new_config, { bufnr = ev.buf })
         end,
