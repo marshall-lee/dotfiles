@@ -120,56 +120,40 @@ return {
             return
           end
 
-          -- Resolve root_dir callback to fix E729 in healthcheck
-          if type(new_config.root_dir) == "function" then
-            local resolved_root = nil
-            local done = false
-            local pending_callbacks = {}
+          local function start_server(cfg)
+            vim.lsp.start(cfg, { bufnr = ev.buf })
+          end
 
-            -- Start resolution ONCE. pcall: some servers' root_dir callbacks
-            -- shell out to external tools (e.g. gopls runs `go env`), which
-            -- throws when the toolchain is missing - warn instead of breaking
-            -- file opening.
+          -- vim.lsp.start() expects a string root_dir (0.13 never calls a
+          -- function one; it leaks into spawn's cwd and kills client
+          -- creation). So consume the callback here and start from within
+          -- it, whenever it fires: synchronously (gopls) or after an async
+          -- job (rust_analyzer's `cargo metadata`). pcall: some root_dir
+          -- impls shell out to external tools (gopls runs `go env`), which
+          -- throws when the toolchain is missing - warn instead of breaking
+          -- file opening.
+          local start_later = false
+          if type(new_config.root_dir) == "function" then
+            start_later = true
             local ok, err = pcall(new_config.root_dir, ev.buf, function(root_dir)
-              resolved_root = root_dir
-              done = true
-              -- Fire any pending callbacks
-              for _, cb in ipairs(pending_callbacks) do
-                cb(root_dir)
-              end
-              pending_callbacks = {}
+              new_config.root_dir = root_dir
+              vim.schedule(function()
+                if vim.api.nvim_buf_is_valid(ev.buf) then
+                  start_server(new_config)
+                end
+              end)
             end)
             if not ok then
-              vim.notify(server .. " workspace resolution failed: " .. tostring(err), vim.log.levels.WARN, { id = "lsp_root_resolve" })
+              vim.notify(server .. " root dir resolution failed: " .. tostring(err), vim.log.levels.WARN, { id = "lsp_root_resolve" })
               return
-            end
-
-            -- Optimistic wait (2 seconds)
-            local resolved_quickly = vim.wait(2000, function() return done end, 100)
-
-            if resolved_quickly then
-              -- Fast resolution - use the string directly
-              new_config.root_dir = resolved_root
-            else
-              -- Slow resolution - warn and wrap in lazy resolver
-              vim.notify("⚠️ " .. server .. " workspace resolution is slow...", vim.log.levels.WARN, { id = "lsp_root_resolve" })
-              
-              -- Hijack root_dir to a wrapper that uses the SAME in-progress resolution
-              new_config.root_dir = function(bufnr, on_dir)
-                if done then
-                  -- Already resolved
-                  on_dir(resolved_root)
-                else
-                  -- Still resolving - queue callback (doesn't start a new resolution)
-                  table.insert(pending_callbacks, on_dir)
-                end
-              end
             end
           elseif new_config.root_markers then
             new_config.root_dir = vim.fs.root(ev.buf, new_config.root_markers)
             new_config.root_markers = nil
           end
-          vim.lsp.start(new_config, { bufnr = ev.buf })
+          if not start_later then
+            start_server(new_config)
+          end
         end,
       })
     end
