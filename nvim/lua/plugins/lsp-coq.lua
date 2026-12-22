@@ -37,8 +37,13 @@ return {
       -- Cache for statement spans per buffer
       local span_cache = {}
 
-      -- Namespace for "checked" highlighting (everything before cursor)
+      -- Namespaces for highlighting
       local checked_ns = vim.api.nvim_create_namespace("coq-checked")
+      local active_ns = vim.api.nvim_create_namespace("coq-active")
+
+      -- Define Coqtail-style highlights (dark theme)
+      vim.api.nvim_set_hl(0, "CoqtailChecked", { bg = "#000087", ctermbg = 18, default = true })
+      vim.api.nvim_set_hl(0, "CoqtailActive", { bg = "#000050", ctermbg = 17, default = true })
 
       -- Setup per-buffer state
       vim.api.nvim_create_autocmd("FileType", {
@@ -51,8 +56,8 @@ return {
             buffer = bufnr,
             callback = function()
               span_cache[bufnr] = nil
-              -- Clear highlights on edit since spans may change
               vim.api.nvim_buf_clear_namespace(bufnr, checked_ns, 0, -1)
+              vim.api.nvim_buf_clear_namespace(bufnr, active_ns, 0, -1)
             end,
           })
         end,
@@ -116,7 +121,7 @@ return {
         return a_line > b_line or (a_line == b_line and a_col > b_col)
       end
 
-      -- Highlight everything from start of file to cursor as "checked"
+      -- Highlight completed spans and active span
       local function update_checked_highlight(bufnr)
         local spans = get_spans(bufnr)
         if not spans or #spans == 0 then
@@ -124,24 +129,68 @@ return {
         end
 
         vim.api.nvim_buf_clear_namespace(bufnr, checked_ns, 0, -1)
+        vim.api.nvim_buf_clear_namespace(bufnr, active_ns, 0, -1)
 
         local win_cursor = vim.api.nvim_win_get_cursor(0)
         local cur_line = win_cursor[1] - 1  -- 0-based line
         local cur_col = win_cursor[2]       -- 0-based col
 
-        -- Find the end position of the last completed statement (before/at cursor)
-        local highlight_end = { 0, 0 }  -- Default to start of file
-        for _, span in ipairs(spans) do
-          local end_pos = span.range["end"]
-          -- Check if this statement ends before or at cursor
-          if end_pos.line < cur_line or (end_pos.line == cur_line and end_pos.character <= cur_col) then
-            highlight_end = { end_pos.line, end_pos.character }
+        -- Helper to highlight lines
+        local function highlight_lines(start_line, start_col, end_line, ns, hl_group)
+          for line = start_line, end_line do
+            local col_start = (line == start_line) and start_col or 0
+            local line_len = #vim.api.nvim_buf_get_lines(bufnr, line, line + 1, false)[1]
+            vim.api.nvim_buf_set_extmark(bufnr, ns, line, col_start, {
+              hl_group = hl_group,
+              end_row = line,
+              end_col = line_len,
+              priority = vim.hl.priorities.user,
+            })
           end
         end
 
-        -- Highlight from start of file to end of last completed statement
-        if highlight_end[1] > 0 or highlight_end[2] > 0 then
-          vim.hl.range(bufnr, checked_ns, "CoqtailChecked", { 0, 0 }, highlight_end, { priority = vim.hl.priorities.user })
+        -- Find active span (where cursor is) and next span after cursor
+        local active_idx = nil
+        local next_idx = nil
+
+        for i, span in ipairs(spans) do
+          local start = span.range.start
+          local end_pos = span.range["end"]
+
+          local in_span = (start.line < cur_line or (start.line == cur_line and start.character <= cur_col))
+            and (end_pos.line > cur_line or (end_pos.line == cur_line and end_pos.character >= cur_col))
+          if in_span then
+            active_idx = i
+            break
+          end
+
+          if not next_idx and (start.line > cur_line or (start.line == cur_line and start.character > cur_col)) then
+            next_idx = i
+          end
+        end
+
+        -- Determine where checked highlight ends:
+        -- - In a span: up to that span's start line (exclusive)
+        -- - In a comment: up to the next span's start line (exclusive)
+        -- - After all spans: up to cursor
+        local checked_end_line
+        if active_idx then
+          checked_end_line = spans[active_idx].range.start.line - 1
+        elseif next_idx then
+          checked_end_line = spans[next_idx].range.start.line - 1
+        else
+          checked_end_line = cur_line
+        end
+
+        if checked_end_line >= 0 then
+          highlight_lines(0, 0, checked_end_line, checked_ns, "CoqtailChecked")
+        end
+
+        -- Highlight active span as CoqtailActive (dimmer)
+        if active_idx then
+          local start = spans[active_idx].range.start
+          local end_pos = spans[active_idx].range["end"]
+          highlight_lines(start.line, start.character, end_pos.line, active_ns, "CoqtailActive")
         end
       end
 
