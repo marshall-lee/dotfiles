@@ -1,0 +1,6 @@
+# macOS settings, linked as ~/.config/alacritty/os.toml by rake alacritty.
+
+# On macOS a point is a logical pixel, so this is 16 of them, the same size as
+# 12 in linux.toml.
+[font]
+size = 16.0

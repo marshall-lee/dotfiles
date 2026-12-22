@@ -1,0 +1,6 @@
+# Linux settings, linked as ~/.config/alacritty/os.toml by rake alacritty.
+
+# On Linux Alacritty turns points into pixels at 96 DPI, while on macOS a point
+# is a pixel, so the same size is 96/72 bigger here: 12 matches macos.toml's 16.
+[font]
+size = 12.0

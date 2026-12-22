@@ -1,6 +1,9 @@
 [general]
+# os.toml is macos.toml or linux.toml from this folder, linked by rake
+# alacritty. This file is read last, so what it sets wins over both.
 import = [
-    "~/.config/alacritty/themes/themes/solarized_osaka.toml"
+    "~/.config/alacritty/themes/themes/solarized_osaka.toml",
+    "~/.config/alacritty/os.toml"
 ]
 
 [terminal]
@@ -26,8 +29,7 @@ hide_when_typing = true
 [scrolling]
 history = 0
 
-[font]
-size = 16.0
+# The size is in os.toml: the same number looks bigger on Linux.
 
 # Built from iosevka/ in this repo. Bold, italic and bold italic use the
 # same family with Alacritty's default style names.

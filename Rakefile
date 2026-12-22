@@ -114,6 +114,9 @@ task :alacritty => :init do
   end
   safe_symlink File.join(config_dir, 'shell.sh'), File.join('alacritty', 'shell.sh')
   safe_symlink File.join(config_dir, 'alacritty.toml'), File.join('alacritty', 'alacritty.toml')
+  # Settings that differ by OS, like the font size.
+  os = RUBY_PLATFORM.include?('darwin') ? 'macos' : 'linux'
+  safe_symlink File.join(config_dir, 'os.toml'), File.join('alacritty', "#{os}.toml")
 end
 
 desc 'Installs tmux config'
