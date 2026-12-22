@@ -34,20 +34,29 @@ function my_start() {
     antidote_enabled=true
     autoload -Uz antidote
     zstyle ':antidote:bundle:*' zcompile 'yes'
-    if [[ "$ZSH/zsh_plugins.txt" -nt "$ZSH/my.zsh" || "$antidote_path" -nt "$ZSH/my.zsh" ]] {
-      need_compile=true
-    }
+    for src in $ZSH/zsh_plugins.txt $ZSH/zsh_plugins_post.txt $antidote_path; do
+      if [[ $src -nt $ZSH/my.zsh ]] {
+        need_compile=true
+        break
+      }
+    done
   }
 
   if $need_compile; then
     echo "Compiling the my.zsh bundle..."
-    if $antidote_enabled; then
-      antidote bundle <"$ZSH/zsh_plugins.txt" >| "$ZSH/my.zsh"
-      echo >> "$ZSH/my.zsh"
-    else
-      rm -f "$ZSH/my.zsh"
-    fi
-    cat $my_sources >> "$ZSH/my.zsh"
+    # Plugins in zsh_plugins.txt load before the scripts above, and those in
+    # zsh_plugins_post.txt after them.
+    {
+      if $antidote_enabled; then
+        antidote bundle <"$ZSH/zsh_plugins.txt"
+        echo
+      fi
+      cat $my_sources
+      if $antidote_enabled; then
+        echo
+        antidote bundle <"$ZSH/zsh_plugins_post.txt"
+      fi
+    } >| "$ZSH/my.zsh"
     zcompile "$ZSH/my.zsh"
   fi
   source "$ZSH/my.zsh"

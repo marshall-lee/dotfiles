@@ -1,0 +1,4 @@
+# Loaded after the init scripts and post-init.zsh, for plugins that must come
+# last, like zsh-syntax-highlighting: it hooks into the line editor and has to
+# see every widget the init scripts define.
+zsh-users/zsh-syntax-highlighting
