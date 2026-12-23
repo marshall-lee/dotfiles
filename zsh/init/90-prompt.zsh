@@ -33,6 +33,9 @@ prompt_my_preexec() {
 
   # Shows the current directory and executed command in the title while a process is active.
   prompt_my_set_title 'ignore-escape' "$PWD:t: $2"
+
+  # Mark where the command's output starts (OSC 133 C), for tmux's copy mode.
+  print -n $'\e]133;C\e\\'
 }
 
 # Change the colors if their value are different from the current ones.
@@ -110,6 +113,11 @@ prompt_my_preprompt_render() {
   # Construct the new prompt with a clean preprompt.
   local -ah ps1
   ps1=(
+    # Marks where the prompt starts (OSC 133 A), for tmux's copy mode to jump
+    # between prompts; terminals that don't know it ignore it. It's part of the
+    # prompt because zle clears the line as it draws the prompt, and the mark
+    # with it.
+    $'%{\e]133;A\e\\%}'
     ${(j. .)preprompt_parts}  # Join parts, space separated.
     $prompt_newline           # Separate preprompt and prompt.
     $cleaned_ps1
