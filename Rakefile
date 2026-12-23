@@ -77,6 +77,37 @@ namespace :git do
     cmd << path
     system(*cmd, exception: true)
   end
+
+  desc 'Sets global Git settings, mostly for speed in big repos'
+  task :config => :init do
+    # `git config --global` writes them to ~/.gitconfig, which isn't in the
+    # dotfiles.
+    settings = {
+      # Remember which folders had untracked files and rescan only those whose
+      # mtime changed. Makes `git status`, and the prompt's dirty check, much
+      # faster in big repos: finding untracked files among 82k went from about
+      # 600 to 20 ms.
+      'core.untrackedCache' => 'true',
+      # Update the commit-graph, an index of the history, after every fetch that
+      # downloads commits. Finding where two branches split (`git merge-base`)
+      # then reads it in place of walking the commits one by one, which speeds
+      # up the prompt's ⇣⇡ arrows, `git log --graph`, rebases and pushes in
+      # repos with long histories.
+      'fetch.writeCommitGraph' => 'true',
+      # Write files in parallel, one worker per core, in commands that update the
+      # working tree: switch, checkout, reset, clone. Changes under 100 files
+      # (checkout.thresholdForParallelism) stay sequential.
+      'checkout.workers' => '0',
+    }
+    settings.each do |key, value|
+      previous = IO.popen(['git', 'config', '--global', '--get', key], &:read).strip
+      next if previous == value
+      unless previous.empty?
+        $stderr.puts "WARNING: changing global #{key} from #{previous} to #{value}"
+      end
+      system 'git', 'config', '--global', key, value, exception: true
+    end
+  end
 end
 
 desc 'Installs Zsh'

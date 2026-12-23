@@ -1,1 +1,9 @@
-mafredri/zsh-async
+# zsh-async for the prompt, Pure's copy of it: mafredri/zsh-async hasn't changed
+# since 2023, and Pure has fixed it since, like a 100% CPU busy-loop and lost
+# job results.
+#
+# Pinned to 4fe4527, just before Pure's 4d7d895 (Dec 2026). That one writes to
+# the worker without checking it's alive first, and when the worker dies the
+# write loops forever: the shell hangs at 100% CPU. It works around a bug in
+# zsh 5.9 and older, and I have 5.9.3, so I lose nothing.
+sindresorhus/pure path:async.zsh pin:4fe4527c58fa26456f78d4be78ffe53f3ef80b8f
