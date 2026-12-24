@@ -2,8 +2,12 @@ dir_overrides = {}
 
 -- true if the first element of an LSP cmd is resolvable: either a bare name
 -- found on $PATH, or a path (possibly relative or ~-prefixed) to an
--- executable. Non-string values (e.g. dynamic cmd functions) are assumed ok.
+-- executable. A cmd that is a function (like lspconfig's ruby_lsp) or whose
+-- first element isn't a string can't be checked, and is assumed ok.
 local function cmd_resolvable(cmd)
+  if type(cmd) ~= "table" then
+    return true
+  end
   local name = cmd[1]
   if type(name) ~= "string" or name == "" then
     return true
@@ -118,6 +122,29 @@ return {
           if cmd and not cmd_resolvable(cmd) then
             vim.notify("LSP binary not found: " .. tostring(cmd[1]), vim.log.levels.WARN, { id = "lsp_start" })
             return
+          end
+
+          -- A cmd that is a function (like lspconfig's ruby_lsp) starts the
+          -- server itself and throws when it can't. Neovim would show that as
+          -- a warning too long for one line, with a "Press ENTER" prompt, so
+          -- warn here like above. Returning nil makes Neovim give up quietly.
+          if type(cmd) == "function" then
+            new_config.cmd = function(...)
+              local ok, result = pcall(cmd, ...)
+              if ok then
+                return result
+              end
+              local err = tostring(result)
+              local name = err:match('cmd: `{ "([^"]+)"')
+              local msg
+              if name then
+                msg = "LSP binary not found: " .. name
+              else
+                msg = server .. " failed to start: " .. err:gsub("^.-:%d+: ", "")
+              end
+              vim.notify(msg, vim.log.levels.WARN, { id = "lsp_start" })
+              return nil
+            end
           end
 
           local function start_server(cfg)
